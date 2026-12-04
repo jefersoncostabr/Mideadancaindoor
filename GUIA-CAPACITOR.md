@@ -106,16 +106,17 @@ npm run cap:open
 
 ## 🧪 Testando durante o desenvolvimento
 
-### Reprodução dos vídeos
+### Reprodução de vídeos e imagens
 
 No armazenamento principal do Android, crie a pasta `Outdoor Livre` e coloque nela os
-vídeos. Ao tocar em **Iniciar** pela primeira vez, selecione essa pasta no seletor do
+vídeos e imagens. Ao tocar em **Iniciar** pela primeira vez, selecione essa pasta no seletor do
 Android e confirme o acesso. O aplicativo lembra a autorização nas próximas vezes.
-Os vídeos da pasta são reproduzidos em ordem de nome, em tela cheia,
-uma vez cada. Ao terminar, o aplicativo volta à tela inicial; use o botão Voltar para
+Vídeos e imagens são apresentados juntos em ordem de nome, em tela cheia, uma vez
+cada; cada imagem permanece por cinco segundos. Ao terminar, o aplicativo volta à tela inicial; use o botão Voltar para
 interromper. Os arquivos devem estar diretamente na pasta, não em subpastas.
 
-A reprodução depende dos formatos e codecs suportados pelo aparelho.
+A reprodução depende dos formatos e codecs suportados pelo aparelho. A proporção
+original é preservada, podendo haver faixas pretas.
 
 Para alterar a tela, edite os arquivos em `www/` e execute:
 

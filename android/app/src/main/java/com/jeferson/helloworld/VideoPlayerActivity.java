@@ -4,17 +4,29 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.UriPermission;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.ImageDecoder;
+import android.graphics.Matrix;
+import android.media.ExifInterface;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.DocumentsContract;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.Toast;
 import android.widget.VideoView;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -23,13 +35,20 @@ import java.util.Locale;
 public class VideoPlayerActivity extends Activity {
     private static final String TAG = "OutdoorPlayer";
     private static final int FOLDER_REQUEST = 1;
+    private static final long IMAGE_DURATION_MS = 5000;
     private static final String PREFERENCES = "outdoor_player";
     private static final String FOLDER_URI = "folder_uri";
-    private final List<Uri> videos = new ArrayList<>();
+    private final List<MediaFile> playlist = new ArrayList<>();
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable advanceImage = this::playNext;
     private VideoView videoView;
-    private int currentVideo;
-    private boolean playbackStarted;
+    private ImageView imageView;
+    private int nextMedia;
+    private boolean playingVideo;
+    private boolean showingImage;
     private boolean paused;
+    private long imageRemainingMs;
+    private long imageStartedAt;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -39,6 +58,11 @@ public class VideoPlayerActivity extends Activity {
         videoView.setBackgroundColor(Color.BLACK);
         FrameLayout container = new FrameLayout(this);
         container.setBackgroundColor(Color.BLACK);
+        imageView = new ImageView(this);
+        imageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        imageView.setVisibility(View.GONE);
+        container.addView(imageView, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         container.addView(videoView, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER));
         setContentView(container);
@@ -56,7 +80,7 @@ public class VideoPlayerActivity extends Activity {
         String savedUri = getSharedPreferences(PREFERENCES, MODE_PRIVATE).getString(FOLDER_URI, null);
         Uri folder = savedUri == null ? null : Uri.parse(savedUri);
         if (folder != null && hasFolderPermission(folder)) {
-            loadVideos(folder);
+            loadMedia(folder);
         } else {
             chooseFolder();
         }
@@ -87,7 +111,7 @@ public class VideoPlayerActivity extends Activity {
             return;
         }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) {
-            showMessageAndFinish("Selecione a pasta Outdoor Livre para reproduzir os vídeos.");
+            showMessageAndFinish("Selecione a pasta Outdoor Livre para reproduzir os arquivos.");
             return;
         }
         Uri folder = data.getData();
@@ -104,12 +128,12 @@ public class VideoPlayerActivity extends Activity {
             return;
         }
         getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit().putString(FOLDER_URI, folder.toString()).apply();
-        loadVideos(folder);
+        loadMedia(folder);
     }
 
-    private void loadVideos(Uri folder) {
+    private void loadMedia(Uri folder) {
         new Thread(() -> {
-            List<VideoFile> found = new ArrayList<>();
+            List<MediaFile> found = new ArrayList<>();
             try {
                 Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(
                     folder, DocumentsContract.getTreeDocumentId(folder));
@@ -124,59 +148,191 @@ public class VideoPlayerActivity extends Activity {
                     while (cursor.moveToNext()) {
                         String name = cursor.getString(1);
                         String mime = cursor.getString(2);
-                        if (name != null && mime != null && !DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)
-                            && (mime.startsWith("video/") || name.toLowerCase(Locale.ROOT).endsWith(".mp4"))) {
-                            Uri video = DocumentsContract.buildDocumentUriUsingTree(folder, cursor.getString(0));
-                            found.add(new VideoFile(name, video));
+                        MediaType type = mediaType(name, mime);
+                        if (type != MediaType.OTHER) {
+                            Uri uri = DocumentsContract.buildDocumentUriUsingTree(folder, cursor.getString(0));
+                            found.add(new MediaFile(name, uri, type));
                         }
                     }
                 }
-                found.sort(Comparator.comparing(video -> video.name, String.CASE_INSENSITIVE_ORDER));
+                found.sort(Comparator.comparing(media -> media.name, String.CASE_INSENSITIVE_ORDER));
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) {
                         return;
                     }
                     if (found.isEmpty()) {
-                        showMessageAndFinish("Nenhum vídeo encontrado em Armazenamento principal/Outdoor Livre.");
+                        showMessageAndFinish("Nenhum vídeo ou imagem encontrado em Armazenamento principal/Outdoor Livre.");
                     } else {
-                        for (VideoFile video : found) {
-                            videos.add(video.uri);
-                        }
+                        playlist.addAll(found);
                         playNext();
                     }
                 });
             } catch (RuntimeException error) {
-                Log.e(TAG, "Erro ao consultar a pasta de vídeos", error);
+                Log.e(TAG, "Erro ao consultar a pasta de mídias", error);
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed()) {
-                        showMessageAndFinish("Não foi possível consultar os vídeos da pasta Outdoor Livre.");
+                        showMessageAndFinish("Não foi possível consultar os arquivos da pasta Outdoor Livre.");
                     }
                 });
             }
         }).start();
     }
 
-    private static class VideoFile {
+    enum MediaType { VIDEO, IMAGE, OTHER }
+
+    static MediaType mediaType(String name, String mime) {
+        if (name == null || DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+            return MediaType.OTHER;
+        }
+        if (mime != null && mime.startsWith("video/")) {
+            return MediaType.VIDEO;
+        }
+        if (mime != null && mime.startsWith("image/")) {
+            return MediaType.IMAGE;
+        }
+        String lowerName = name.toLowerCase(Locale.ROOT);
+        if (lowerName.endsWith(".mp4")) {
+            return MediaType.VIDEO;
+        }
+        if (lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg") || lowerName.endsWith(".png")
+            || lowerName.endsWith(".webp") || lowerName.endsWith(".gif") || lowerName.endsWith(".bmp")
+            || lowerName.endsWith(".heic") || lowerName.endsWith(".heif") || lowerName.endsWith(".avif")) {
+            return MediaType.IMAGE;
+        }
+        return MediaType.OTHER;
+    }
+
+    private static class MediaFile {
         final String name;
         final Uri uri;
+        final MediaType type;
 
-        VideoFile(String name, Uri uri) {
+        MediaFile(String name, Uri uri, MediaType type) {
             this.name = name;
             this.uri = uri;
+            this.type = type;
         }
     }
 
     private void playNext() {
-        if (currentVideo >= videos.size()) {
+        handler.removeCallbacks(advanceImage);
+        showingImage = false;
+        imageView.setImageDrawable(null);
+        imageView.setVisibility(View.GONE);
+        if (playingVideo) {
+            videoView.stopPlayback();
+            playingVideo = false;
+        }
+        if (nextMedia >= playlist.size()) {
             finish();
             return;
         }
-        videoView.setBackgroundColor(Color.BLACK);
-        videoView.setVideoURI(videos.get(currentVideo++));
-        playbackStarted = true;
-        if (!paused) {
-            videoView.start();
+        MediaFile media = playlist.get(nextMedia++);
+        if (media.type == MediaType.VIDEO) {
+            videoView.setVisibility(View.VISIBLE);
+            videoView.setBackgroundColor(Color.BLACK);
+            videoView.setVideoURI(media.uri);
+            playingVideo = true;
+            if (!paused) {
+                videoView.start();
+            }
+        } else {
+            videoView.setVisibility(View.GONE);
+            loadImage(media.uri, nextMedia);
         }
+    }
+
+    private void loadImage(Uri uri, int sequence) {
+        int width = Math.max(1, getResources().getDisplayMetrics().widthPixels);
+        int height = Math.max(1, getResources().getDisplayMetrics().heightPixels);
+        new Thread(() -> {
+            try {
+                Bitmap bitmap = decodeImage(uri, width, height);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || nextMedia != sequence) {
+                        bitmap.recycle();
+                        return;
+                    }
+                    imageView.setImageBitmap(bitmap);
+                    imageView.setVisibility(View.VISIBLE);
+                    showingImage = true;
+                    imageRemainingMs = IMAGE_DURATION_MS;
+                    if (!paused) {
+                        scheduleImageAdvance();
+                    }
+                });
+            } catch (IOException | RuntimeException error) {
+                Log.e(TAG, "Erro ao abrir imagem", error);
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed() && nextMedia == sequence) {
+                        Toast.makeText(this, "Não foi possível abrir uma das imagens.", Toast.LENGTH_LONG).show();
+                        playNext();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private Bitmap decodeImage(Uri uri, int width, int height) throws IOException {
+        if (Build.VERSION.SDK_INT >= 28) {
+            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(getContentResolver(), uri),
+                (decoder, info, source) -> {
+                    int imageWidth = info.getSize().getWidth();
+                    int imageHeight = info.getSize().getHeight();
+                    float scale = Math.min(1f, Math.min((float) width / imageWidth, (float) height / imageHeight));
+                    decoder.setTargetSize(Math.max(1, Math.round(imageWidth * scale)),
+                        Math.max(1, Math.round(imageHeight * scale)));
+                });
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        try (InputStream stream = getContentResolver().openInputStream(uri)) {
+            BitmapFactory.decodeStream(stream, null, options);
+        }
+        if (options.outWidth <= 0 || options.outHeight <= 0) {
+            throw new IOException("Formato de imagem inválido ou não suportado.");
+        }
+        options.inSampleSize = 1;
+        while (options.outWidth / (options.inSampleSize * 2) >= width
+            || options.outHeight / (options.inSampleSize * 2) >= height) {
+            options.inSampleSize *= 2;
+        }
+        options.inJustDecodeBounds = false;
+        Bitmap bitmap;
+        try (InputStream stream = getContentResolver().openInputStream(uri)) {
+            bitmap = BitmapFactory.decodeStream(stream, null, options);
+        }
+        if (bitmap == null) {
+            throw new IOException("Não foi possível decodificar a imagem.");
+        }
+        if (!"image/jpeg".equalsIgnoreCase(options.outMimeType)) {
+            return bitmap;
+        }
+        try (InputStream stream = getContentResolver().openInputStream(uri)) {
+            int orientation = new ExifInterface(stream).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+            Matrix matrix = new Matrix();
+            switch (orientation) {
+                case ExifInterface.ORIENTATION_FLIP_HORIZONTAL: matrix.setScale(-1, 1); break;
+                case ExifInterface.ORIENTATION_ROTATE_180: matrix.setRotate(180); break;
+                case ExifInterface.ORIENTATION_FLIP_VERTICAL: matrix.setScale(1, -1); break;
+                case ExifInterface.ORIENTATION_TRANSPOSE: matrix.setRotate(90); matrix.postScale(-1, 1); break;
+                case ExifInterface.ORIENTATION_ROTATE_90: matrix.setRotate(90); break;
+                case ExifInterface.ORIENTATION_TRANSVERSE: matrix.setRotate(270); matrix.postScale(-1, 1); break;
+                case ExifInterface.ORIENTATION_ROTATE_270: matrix.setRotate(270); break;
+                default: return bitmap;
+            }
+            Bitmap rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), matrix, true);
+            if (rotated != bitmap) {
+                bitmap.recycle();
+            }
+            return rotated;
+        }
+    }
+
+    private void scheduleImageAdvance() {
+        imageStartedAt = SystemClock.uptimeMillis();
+        handler.postDelayed(advanceImage, imageRemainingMs);
     }
 
     private void showMessageAndFinish(String message) {
@@ -188,8 +344,12 @@ public class VideoPlayerActivity extends Activity {
     protected void onPause() {
         super.onPause();
         paused = true;
-        if (playbackStarted) {
+        if (playingVideo) {
             videoView.pause();
+        }
+        if (showingImage) {
+            handler.removeCallbacks(advanceImage);
+            imageRemainingMs = Math.max(0, imageRemainingMs - (SystemClock.uptimeMillis() - imageStartedAt));
         }
     }
 
@@ -197,9 +357,19 @@ public class VideoPlayerActivity extends Activity {
     protected void onResume() {
         super.onResume();
         paused = false;
-        if (playbackStarted) {
+        if (playingVideo) {
             videoView.start();
         }
+        if (showingImage) {
+            scheduleImageAdvance();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacks(advanceImage);
+        videoView.stopPlayback();
+        super.onDestroy();
     }
 
     @Override
