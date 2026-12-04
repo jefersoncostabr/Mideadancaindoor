@@ -28,9 +28,12 @@ import android.widget.VideoView;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 public class VideoPlayerActivity extends Activity {
     private static final String TAG = "OutdoorPlayer";
@@ -140,6 +143,8 @@ public class VideoPlayerActivity extends Activity {
         new Thread(() -> {
             List<MediaFile> found = new ArrayList<>();
             try {
+                Uri configFile = null;
+                Uri orderFile = null;
                 Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(
                     folder, DocumentsContract.getTreeDocumentId(folder));
                 try (Cursor cursor = getContentResolver().query(children, new String[] {
@@ -153,6 +158,14 @@ public class VideoPlayerActivity extends Activity {
                     while (cursor.moveToNext()) {
                         String name = cursor.getString(1);
                         String mime = cursor.getString(2);
+                        if ("config.json".equals(name) && !DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                            configFile = DocumentsContract.buildDocumentUriUsingTree(folder, cursor.getString(0));
+                            continue;
+                        }
+                        if ("ordenacaomidea.json".equals(name) && !DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                            orderFile = DocumentsContract.buildDocumentUriUsingTree(folder, cursor.getString(0));
+                            continue;
+                        }
                         MediaType type = mediaType(name, mime);
                         if (type != MediaType.OTHER) {
                             Uri uri = DocumentsContract.buildDocumentUriUsingTree(folder, cursor.getString(0));
@@ -160,7 +173,34 @@ public class VideoPlayerActivity extends Activity {
                         }
                     }
                 }
-                found.sort(Comparator.comparing(media -> media.name, String.CASE_INSENSITIVE_ORDER));
+                PlaylistConfig config = new PlaylistConfig(true, false);
+                if (configFile != null) {
+                    try (InputStream input = openConfigFile(configFile)) {
+                        config = PlaylistConfig.readConfig(input);
+                    } catch (IOException error) {
+                        throw new IOException("Erro em config.json: " + error.getMessage(), error);
+                    }
+                }
+                Map<String, Long> order = Collections.emptyMap();
+                if (orderFile != null) {
+                    try (InputStream input = openConfigFile(orderFile)) {
+                        order = PlaylistConfig.readOrder(input);
+                    } catch (IOException error) {
+                        throw new IOException("Erro em ordenacaomidea.json: " + error.getMessage(), error);
+                    }
+                }
+                Set<String> mediaNames = new HashSet<>();
+                for (MediaFile media : found) {
+                    mediaNames.add(media.name);
+                }
+                for (String name : order.keySet()) {
+                    if (!mediaNames.contains(name)) {
+                        Log.w(TAG, "Arquivo em ordenacaomidea.json não encontrado; entrada ignorada: " + name);
+                    }
+                }
+                Map<String, Long> mediaOrder = order;
+                found.sort((left, right) -> PlaylistConfig.compareNames(left.name, right.name, mediaOrder));
+                boolean looping = config.looping;
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) {
                         return;
@@ -169,8 +209,15 @@ public class VideoPlayerActivity extends Activity {
                         showMessageAndFinish("Nenhum vídeo ou imagem encontrado em Armazenamento principal/Outdoor Livre.");
                     } else {
                         playlist.addAll(found);
-                        playbackOrder = new PlaybackOrder(playlist.size());
+                        playbackOrder = new PlaybackOrder(playlist.size(), looping);
                         playNext();
+                    }
+                });
+            } catch (IOException error) {
+                Log.e(TAG, "Erro nos arquivos de configuração", error);
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        showMessageAndFinish(error.getMessage());
                     }
                 });
             } catch (RuntimeException error) {
@@ -184,27 +231,41 @@ public class VideoPlayerActivity extends Activity {
         }).start();
     }
 
+    private InputStream openConfigFile(Uri uri) throws IOException {
+        InputStream input = getContentResolver().openInputStream(uri);
+        if (input == null) {
+            throw new IOException("Não foi possível abrir o arquivo.");
+        }
+        return input;
+    }
+
     enum MediaType { VIDEO, IMAGE, OTHER }
 
     static class PlaybackOrder {
         private final int size;
+        private final boolean looping;
         private int nextIndex;
         private int consecutiveFailures;
 
-        PlaybackOrder(int size) {
+        PlaybackOrder(int size, boolean looping) {
             if (size <= 0) {
                 throw new IllegalArgumentException("A playlist não pode estar vazia.");
             }
             this.size = size;
+            this.looping = looping;
         }
 
         int next() {
             if (consecutiveFailures >= size) {
-                return -1;
+                return -2;
             }
-            int current = nextIndex;
-            nextIndex = (nextIndex + 1) % size;
-            return current;
+            if (nextIndex == size) {
+                if (!looping) {
+                    return -1;
+                }
+                nextIndex = 0;
+            }
+            return nextIndex++;
         }
 
         void recordSuccess() {
@@ -260,7 +321,11 @@ public class VideoPlayerActivity extends Activity {
             playingVideo = false;
         }
         int index = playbackOrder.next();
-        if (index < 0) {
+        if (index == -1) {
+            finish();
+            return;
+        }
+        if (index == -2) {
             showMessageAndFinish("Não foi possível reproduzir nenhum arquivo da playlist.");
             return;
         }

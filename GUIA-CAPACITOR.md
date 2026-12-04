@@ -111,13 +111,52 @@ npm run cap:open
 No armazenamento principal do Android, crie a pasta `Outdoor Livre` e coloque nela os
 vídeos e imagens. Ao tocar em **Iniciar** pela primeira vez, selecione essa pasta no seletor do
 Android e confirme o acesso. O aplicativo lembra a autorização nas próximas vezes.
-Vídeos e imagens são apresentados juntos em ordem de nome e em tela cheia; cada imagem
-permanece por cinco segundos. Ao terminar a lista, a reprodução recomeça do primeiro
-arquivo. Use o botão Voltar para interromper. Os arquivos devem estar diretamente na
-pasta, não em subpastas. A lista é atualizada ao iniciar novamente a reprodução.
+Vídeos e imagens são apresentados juntos em tela cheia; cada imagem permanece por
+cinco segundos. Use o botão Voltar para interromper. Os arquivos devem estar diretamente
+na pasta, não em subpastas. A lista e os JSON são lidos ao iniciar a reprodução.
 
 A reprodução depende dos formatos e codecs suportados pelo aparelho. A proporção
 original é preservada, podendo haver faixas pretas.
+
+### Configuração da playlist
+
+Para instruções detalhadas e exemplos, consulte o [guia dos arquivos JSON](./GUIA-ARQUIVOS-JSON.md).
+
+Copie os modelos `config.json` e `ordenacaomidea.json` da raiz do projeto para
+`Armazenamento principal/Outdoor Livre`, junto das mídias. Edite-os em UTF-8:
+
+`config.json`:
+
+```json
+{
+  "looping": true,
+  "ajustar": false
+}
+```
+
+`looping: true` reinicia a playlist; com `false`, o aplicativo retorna à tela inicial
+após a última mídia. `ajustar` é reservado para uso futuro e ainda não altera a exibição.
+Se o arquivo ou um campo não existir, os valores padrão são `true` e `false`,
+respectivamente.
+
+`ordenacaomidea.json`:
+
+```json
+{
+  "video.mp4": 1,
+  "foto.jpg": 2
+}
+```
+
+Escreva o nome completo de cada arquivo, incluindo extensão e letras maiúsculas ou
+minúsculas, seguido de um número inteiro. A reprodução segue os números em ordem
+crescente; arquivos com o mesmo número ficam em ordem alfabética. Mídias não listadas
+vêm depois, em ordem alfabética. Se o arquivo não existir ou estiver vazio como `{}`,
+todas as mídias seguem a ordem alfabética.
+
+Nomes que não correspondem a arquivos na pasta são ignorados e registrados no log
+do aplicativo. Um JSON inválido ou configuração desconhecida gera uma mensagem de
+erro e impede o início da reprodução. Corrija o arquivo e toque em **Iniciar** novamente.
 
 Para alterar a tela, edite os arquivos em `www/` e execute:
 
@@ -304,3 +343,8 @@ npx cap open android
 ```
 
 Esse é o ciclo principal de desenvolvimento com Capacitor: **editar → sincronizar → executar → testar**.
+
+
+*O código abaixo é para sincronizar arquivo do VS Code com o do celular
+
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" push ".\ordenacaomidea.json" "/sdcard/Outdoor Livre/ordenacaomidea.json"
