@@ -43,7 +43,8 @@ public class VideoPlayerActivity extends Activity {
     private final Runnable advanceImage = this::playNext;
     private VideoView videoView;
     private ImageView imageView;
-    private int nextMedia;
+    private PlaybackOrder playbackOrder;
+    private long mediaSequence;
     private boolean playingVideo;
     private boolean showingImage;
     private boolean paused;
@@ -69,10 +70,14 @@ public class VideoPlayerActivity extends Activity {
         hideSystemBars();
 
         videoView.setOnPreparedListener(player -> videoView.setBackgroundColor(Color.TRANSPARENT));
-        videoView.setOnCompletionListener(player -> playNext());
+        videoView.setOnCompletionListener(player -> {
+            playbackOrder.recordSuccess();
+            playNext();
+        });
         videoView.setOnErrorListener((player, what, extra) -> {
             Log.e(TAG, "Erro ao reproduzir vídeo: " + what + ", " + extra);
             Toast.makeText(this, "Não foi possível reproduzir um dos vídeos.", Toast.LENGTH_LONG).show();
+            playbackOrder.recordFailure();
             playNext();
             return true;
         });
@@ -164,6 +169,7 @@ public class VideoPlayerActivity extends Activity {
                         showMessageAndFinish("Nenhum vídeo ou imagem encontrado em Armazenamento principal/Outdoor Livre.");
                     } else {
                         playlist.addAll(found);
+                        playbackOrder = new PlaybackOrder(playlist.size());
                         playNext();
                     }
                 });
@@ -179,6 +185,36 @@ public class VideoPlayerActivity extends Activity {
     }
 
     enum MediaType { VIDEO, IMAGE, OTHER }
+
+    static class PlaybackOrder {
+        private final int size;
+        private int nextIndex;
+        private int consecutiveFailures;
+
+        PlaybackOrder(int size) {
+            if (size <= 0) {
+                throw new IllegalArgumentException("A playlist não pode estar vazia.");
+            }
+            this.size = size;
+        }
+
+        int next() {
+            if (consecutiveFailures >= size) {
+                return -1;
+            }
+            int current = nextIndex;
+            nextIndex = (nextIndex + 1) % size;
+            return current;
+        }
+
+        void recordSuccess() {
+            consecutiveFailures = 0;
+        }
+
+        void recordFailure() {
+            consecutiveFailures++;
+        }
+    }
 
     static MediaType mediaType(String name, String mime) {
         if (name == null || DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
@@ -223,11 +259,13 @@ public class VideoPlayerActivity extends Activity {
             videoView.stopPlayback();
             playingVideo = false;
         }
-        if (nextMedia >= playlist.size()) {
-            finish();
+        int index = playbackOrder.next();
+        if (index < 0) {
+            showMessageAndFinish("Não foi possível reproduzir nenhum arquivo da playlist.");
             return;
         }
-        MediaFile media = playlist.get(nextMedia++);
+        MediaFile media = playlist.get(index);
+        long sequence = ++mediaSequence;
         if (media.type == MediaType.VIDEO) {
             videoView.setVisibility(View.VISIBLE);
             videoView.setBackgroundColor(Color.BLACK);
@@ -238,23 +276,24 @@ public class VideoPlayerActivity extends Activity {
             }
         } else {
             videoView.setVisibility(View.GONE);
-            loadImage(media.uri, nextMedia);
+            loadImage(media.uri, sequence);
         }
     }
 
-    private void loadImage(Uri uri, int sequence) {
+    private void loadImage(Uri uri, long sequence) {
         int width = Math.max(1, getResources().getDisplayMetrics().widthPixels);
         int height = Math.max(1, getResources().getDisplayMetrics().heightPixels);
         new Thread(() -> {
             try {
                 Bitmap bitmap = decodeImage(uri, width, height);
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed() || nextMedia != sequence) {
+                    if (isFinishing() || isDestroyed() || mediaSequence != sequence) {
                         bitmap.recycle();
                         return;
                     }
                     imageView.setImageBitmap(bitmap);
                     imageView.setVisibility(View.VISIBLE);
+                    playbackOrder.recordSuccess();
                     showingImage = true;
                     imageRemainingMs = IMAGE_DURATION_MS;
                     if (!paused) {
@@ -264,8 +303,9 @@ public class VideoPlayerActivity extends Activity {
             } catch (IOException | RuntimeException error) {
                 Log.e(TAG, "Erro ao abrir imagem", error);
                 runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed() && nextMedia == sequence) {
+                    if (!isFinishing() && !isDestroyed() && mediaSequence == sequence) {
                         Toast.makeText(this, "Não foi possível abrir uma das imagens.", Toast.LENGTH_LONG).show();
+                        playbackOrder.recordFailure();
                         playNext();
                     }
                 });

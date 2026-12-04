@@ -111,9 +111,10 @@ npm run cap:open
 No armazenamento principal do Android, crie a pasta `Outdoor Livre` e coloque nela os
 vídeos e imagens. Ao tocar em **Iniciar** pela primeira vez, selecione essa pasta no seletor do
 Android e confirme o acesso. O aplicativo lembra a autorização nas próximas vezes.
-Vídeos e imagens são apresentados juntos em ordem de nome, em tela cheia, uma vez
-cada; cada imagem permanece por cinco segundos. Ao terminar, o aplicativo volta à tela inicial; use o botão Voltar para
-interromper. Os arquivos devem estar diretamente na pasta, não em subpastas.
+Vídeos e imagens são apresentados juntos em ordem de nome e em tela cheia; cada imagem
+permanece por cinco segundos. Ao terminar a lista, a reprodução recomeça do primeiro
+arquivo. Use o botão Voltar para interromper. Os arquivos devem estar diretamente na
+pasta, não em subpastas. A lista é atualizada ao iniciar novamente a reprodução.
 
 A reprodução depende dos formatos e codecs suportados pelo aparelho. A proporção
 original é preservada, podendo haver faixas pretas.
