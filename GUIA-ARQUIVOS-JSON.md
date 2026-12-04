@@ -17,26 +17,30 @@ em **Iniciar** novamente: o aplicativo lê os arquivos no início da reproduçã
 ```json
 {
   "looping": true,
-  "ajustar": false
+  "tempoImagem": 5
 }
 ```
 
 | Configuração | Valores | Função |
 |---|---|---|
 | `looping` | `true` ou `false` | Com `true`, reinicia a playlist ao terminar. Com `false`, volta à tela inicial. |
-| `ajustar` | `true` ou `false` | Reservada para uso futuro; atualmente não altera a reprodução. Deixe `false`. |
+| `tempoImagem` | Número inteiro maior que zero | Tempo de exibição de cada imagem, em segundos. O padrão é `5`. |
 
-Escreva `true` e `false` sem aspas. Se o arquivo não existir, ou se um campo for
-omitido, os valores padrão são `looping: true` e `ajustar: false`.
+Escreva `true` e `false` sem aspas. Se o arquivo não existir ou o `JSON` estiver
+inválido, serão usados `looping: true` e `tempoImagem: 5`. Um campo `tempoImagem`
+omitido, zerado, negativo, decimal, escrito como texto ou maior que o limite suportado
+também usa 5 segundos, sem interromper a reprodução.
 
 Por exemplo, para reproduzir a playlist apenas uma vez:
 
 ```json
 {
   "looping": false,
-  "ajustar": false
+  "tempoImagem": 8
 }
 ```
+
+Nesse exemplo, cada imagem será exibida por 8 segundos.
 
 ## 2. Ordem das mídias: `ordenacaomidea.json`
 
@@ -51,7 +55,8 @@ Escreva cada nome completo entre aspas, seguido de dois-pontos e um número inte
 ```
 
 Nesse exemplo, a reprodução será: `abertura.mp4`, `foto.jpg` e `anuncio.mp4`.
-Cada imagem permanece por cinco segundos.
+Cada imagem permanece pelo tempo configurado em `tempoImagem` no `config.json`;
+o padrão é cinco segundos.
 
 - Use o nome exatamente como aparece na pasta, incluindo extensão, espaços, acentos
   e letras maiúsculas ou minúsculas.
@@ -79,10 +84,11 @@ A ordem será `c.mp4`, `a.mp4` e `b.jpg`. O nome errado será ignorado.
 
 - Use aspas duplas nos nomes e nas configurações.
 - Separe as entradas por vírgula, mas não coloque vírgula após a última.
-- Use números inteiros sem aspas para a ordem.
+- Use números inteiros sem aspas para a ordem e para `tempoImagem`.
 - Não repita nomes no arquivo de ordem nem configurações no `config.json`.
-- No `config.json`, use apenas as configurações `looping` e `ajustar`.
+- No `config.json`, use as configurações `looping` e `tempoImagem`.
 
-Se um JSON estiver inválido, tiver valor de tipo incorreto ou uma configuração
-desconhecida, o aplicativo mostrará um erro e não iniciará a playlist. Corrija o
-arquivo e toque em **Iniciar** novamente.
+Se `config.json` estiver inválido, o aplicativo continuará com as configurações
+padrão. Se `ordenacaomidea.json` estiver inválido, tiver valor de tipo incorreto ou
+uma entrada repetida, o aplicativo mostrará um erro. Corrija o arquivo e toque em
+**Iniciar** novamente.

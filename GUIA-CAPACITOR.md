@@ -111,8 +111,8 @@ npm run cap:open
 No armazenamento principal do Android, crie a pasta `Outdoor Livre` e coloque nela os
 vídeos e imagens. Ao tocar em **Iniciar** pela primeira vez, selecione essa pasta no seletor do
 Android e confirme o acesso. O aplicativo lembra a autorização nas próximas vezes.
-Vídeos e imagens são apresentados juntos em tela cheia; cada imagem permanece por
-cinco segundos. Use o botão Voltar para interromper. Os arquivos devem estar diretamente
+Vídeos e imagens são apresentados juntos em tela cheia; cada imagem permanece pelo
+tempo configurado no `config.json`, sendo cinco segundos o padrão. Use o botão Voltar para interromper. Os arquivos devem estar diretamente
 na pasta, não em subpastas. A lista e os JSON são lidos ao iniciar a reprodução.
 
 A reprodução depende dos formatos e codecs suportados pelo aparelho. A proporção
@@ -130,14 +130,14 @@ Copie os modelos `config.json` e `ordenacaomidea.json` da raiz do projeto para
 ```json
 {
   "looping": true,
-  "ajustar": false
+  "tempoImagem": 5
 }
 ```
 
 `looping: true` reinicia a playlist; com `false`, o aplicativo retorna à tela inicial
-após a última mídia. `ajustar` é reservado para uso futuro e ainda não altera a exibição.
-Se o arquivo ou um campo não existir, os valores padrão são `true` e `false`,
-respectivamente.
+após a última mídia. `tempoImagem` define em segundos quanto tempo cada imagem é exibida.
+Se o arquivo estiver ausente ou inválido, ou se `tempoImagem` não for um inteiro positivo,
+o aplicativo usa os valores padrão: `true` e `5`, respectivamente.
 
 `ordenacaomidea.json`:
 
@@ -348,3 +348,5 @@ Esse é o ciclo principal de desenvolvimento com Capacitor: **editar → sincron
 *O código abaixo é para sincronizar arquivo do VS Code com o do celular
 
 & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" push ".\ordenacaomidea.json" "/sdcard/Outdoor Livre/ordenacaomidea.json"
+
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" push ".\config.json" "/sdcard/Outdoor Livre/config.json"

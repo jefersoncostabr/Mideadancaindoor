@@ -22,12 +22,24 @@ public class PlaylistConfigTest {
 
     @Test
     public void readsConfigAndDefaultsMissingFields() throws IOException {
-        PlaylistConfig config = PlaylistConfig.readConfig(json("{\"looping\":false,\"ajustar\":true}"));
+        PlaylistConfig config = PlaylistConfig.readConfig(
+            json("{\"looping\":false,\"ajustar\":true,\"tempoImagem\":8}"));
         assertFalse(config.looping);
         assertTrue(config.ajustar);
+        assertEquals(8000, config.imageDurationMs);
         PlaylistConfig defaults = PlaylistConfig.readConfig(json("{}"));
         assertTrue(defaults.looping);
         assertFalse(defaults.ajustar);
+        assertEquals(PlaylistConfig.DEFAULT_IMAGE_DURATION_MS, defaults.imageDurationMs);
+    }
+
+    @Test
+    public void usesDefaultImageDurationForInvalidValues() throws IOException {
+        assertDefaultImageDuration("{\"tempoImagem\":\"10\"}");
+        assertDefaultImageDuration("{\"tempoImagem\":0}");
+        assertDefaultImageDuration("{\"tempoImagem\":-2}");
+        assertDefaultImageDuration("{\"tempoImagem\":1.5}");
+        assertDefaultImageDuration("{\"tempoImagem\":9223372036854775807}");
     }
 
     @Test
@@ -54,6 +66,11 @@ public class PlaylistConfigTest {
         } catch (IOException expected) {
             assertTrue(expected.getMessage() != null);
         }
+    }
+
+    private void assertDefaultImageDuration(String value) throws IOException {
+        PlaylistConfig config = PlaylistConfig.readConfig(json(value));
+        assertEquals(PlaylistConfig.DEFAULT_IMAGE_DURATION_MS, config.imageDurationMs);
     }
 
     private void assertInvalidOrder(String value) throws IOException {

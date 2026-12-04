@@ -38,7 +38,6 @@ import java.util.Set;
 public class VideoPlayerActivity extends Activity {
     private static final String TAG = "OutdoorPlayer";
     private static final int FOLDER_REQUEST = 1;
-    private static final long IMAGE_DURATION_MS = 5000;
     private static final String PREFERENCES = "outdoor_player";
     private static final String FOLDER_URI = "folder_uri";
     private final List<MediaFile> playlist = new ArrayList<>();
@@ -51,6 +50,7 @@ public class VideoPlayerActivity extends Activity {
     private boolean playingVideo;
     private boolean showingImage;
     private boolean paused;
+    private long imageDurationMs = PlaylistConfig.DEFAULT_IMAGE_DURATION_MS;
     private long imageRemainingMs;
     private long imageStartedAt;
 
@@ -178,7 +178,7 @@ public class VideoPlayerActivity extends Activity {
                     try (InputStream input = openConfigFile(configFile)) {
                         config = PlaylistConfig.readConfig(input);
                     } catch (IOException error) {
-                        throw new IOException("Erro em config.json: " + error.getMessage(), error);
+                        Log.w(TAG, "config.json inválido; usando configurações padrão: " + error.getMessage(), error);
                     }
                 }
                 Map<String, Long> order = Collections.emptyMap();
@@ -201,6 +201,7 @@ public class VideoPlayerActivity extends Activity {
                 Map<String, Long> mediaOrder = order;
                 found.sort((left, right) -> PlaylistConfig.compareNames(left.name, right.name, mediaOrder));
                 boolean looping = config.looping;
+                long configuredImageDurationMs = config.imageDurationMs;
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) {
                         return;
@@ -208,6 +209,7 @@ public class VideoPlayerActivity extends Activity {
                     if (found.isEmpty()) {
                         showMessageAndFinish("Nenhum vídeo ou imagem encontrado em Armazenamento principal/Outdoor Livre.");
                     } else {
+                        imageDurationMs = configuredImageDurationMs;
                         playlist.addAll(found);
                         playbackOrder = new PlaybackOrder(playlist.size(), looping);
                         playNext();
@@ -360,7 +362,7 @@ public class VideoPlayerActivity extends Activity {
                     imageView.setVisibility(View.VISIBLE);
                     playbackOrder.recordSuccess();
                     showingImage = true;
-                    imageRemainingMs = IMAGE_DURATION_MS;
+                    imageRemainingMs = imageDurationMs;
                     if (!paused) {
                         scheduleImageAdvance();
                     }

@@ -12,17 +12,26 @@ import java.util.Map;
 import java.util.Set;
 
 final class PlaylistConfig {
+    static final long DEFAULT_IMAGE_DURATION_MS = 5000;
+
     final boolean looping;
     final boolean ajustar;
+    final long imageDurationMs;
 
     PlaylistConfig(boolean looping, boolean ajustar) {
+        this(looping, ajustar, DEFAULT_IMAGE_DURATION_MS);
+    }
+
+    PlaylistConfig(boolean looping, boolean ajustar, long imageDurationMs) {
         this.looping = looping;
         this.ajustar = ajustar;
+        this.imageDurationMs = imageDurationMs;
     }
 
     static PlaylistConfig readConfig(InputStream input) throws IOException {
         boolean looping = true;
         boolean ajustar = false;
+        long imageDurationMs = DEFAULT_IMAGE_DURATION_MS;
         Set<String> seen = new HashSet<>();
         try (JsonReader reader = reader(input)) {
             reader.beginObject();
@@ -31,8 +40,12 @@ final class PlaylistConfig {
                 if (!seen.add(name)) {
                     throw new IOException("Configuração repetida: " + name);
                 }
-                if (!name.equals("looping") && !name.equals("ajustar")) {
+                if (!name.equals("looping") && !name.equals("ajustar") && !name.equals("tempoImagem")) {
                     throw new IOException("Configuração desconhecida: " + name);
+                }
+                if (name.equals("tempoImagem")) {
+                    imageDurationMs = readImageDuration(reader);
+                    continue;
                 }
                 if (reader.peek() != JsonToken.BOOLEAN) {
                     throw new IOException(name + " deve ser true ou false.");
@@ -46,10 +59,26 @@ final class PlaylistConfig {
             }
             reader.endObject();
             requireEnd(reader);
-            return new PlaylistConfig(looping, ajustar);
+            return new PlaylistConfig(looping, ajustar, imageDurationMs);
         } catch (IllegalStateException error) {
             throw new IOException("O conteúdo deve ser um objeto JSON válido.", error);
         }
+    }
+
+    private static long readImageDuration(JsonReader reader) throws IOException {
+        if (reader.peek() != JsonToken.NUMBER) {
+            reader.skipValue();
+            return DEFAULT_IMAGE_DURATION_MS;
+        }
+        try {
+            long seconds = Long.parseLong(reader.nextString());
+            if (seconds > 0 && seconds <= Long.MAX_VALUE / 1000) {
+                return seconds * 1000;
+            }
+        } catch (NumberFormatException ignored) {
+            // Valores inválidos usam o tempo atual de cinco segundos.
+        }
+        return DEFAULT_IMAGE_DURATION_MS;
     }
 
     static Map<String, Long> readOrder(InputStream input) throws IOException {
