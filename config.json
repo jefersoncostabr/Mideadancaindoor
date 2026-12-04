@@ -1,5 +1,5 @@
 {
   "looping": true,
-  "ajustar": false,
+  "ajustar": true,
   "tempoImagem": 10
 }

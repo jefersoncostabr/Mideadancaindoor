@@ -1,6 +1,7 @@
 package com.jeferson.helloworld;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.content.UriPermission;
 import android.database.Cursor;
@@ -43,13 +44,14 @@ public class VideoPlayerActivity extends Activity {
     private final List<MediaFile> playlist = new ArrayList<>();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable advanceImage = this::playNext;
-    private VideoView videoView;
+    private CropVideoView videoView;
     private ImageView imageView;
     private PlaybackOrder playbackOrder;
     private long mediaSequence;
     private boolean playingVideo;
     private boolean showingImage;
     private boolean paused;
+    private boolean ajustar;
     private long imageDurationMs = PlaylistConfig.DEFAULT_IMAGE_DURATION_MS;
     private long imageRemainingMs;
     private long imageStartedAt;
@@ -58,7 +60,7 @@ public class VideoPlayerActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        videoView = new VideoView(this);
+        videoView = new CropVideoView(this);
         videoView.setBackgroundColor(Color.BLACK);
         FrameLayout container = new FrameLayout(this);
         container.setBackgroundColor(Color.BLACK);
@@ -201,6 +203,7 @@ public class VideoPlayerActivity extends Activity {
                 Map<String, Long> mediaOrder = order;
                 found.sort((left, right) -> PlaylistConfig.compareNames(left.name, right.name, mediaOrder));
                 boolean looping = config.looping;
+                boolean configuredAjustar = config.ajustar;
                 long configuredImageDurationMs = config.imageDurationMs;
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) {
@@ -209,6 +212,9 @@ public class VideoPlayerActivity extends Activity {
                     if (found.isEmpty()) {
                         showMessageAndFinish("Nenhum vídeo ou imagem encontrado em Armazenamento principal/Outdoor Livre.");
                     } else {
+                        ajustar = configuredAjustar;
+                        imageView.setScaleType(ajustar ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+                        videoView.setCenterCrop(ajustar);
                         imageDurationMs = configuredImageDurationMs;
                         playlist.addAll(found);
                         playbackOrder = new PlaybackOrder(playlist.size(), looping);
@@ -242,6 +248,37 @@ public class VideoPlayerActivity extends Activity {
     }
 
     enum MediaType { VIDEO, IMAGE, OTHER }
+
+    static int[] cropVideoSize(int width, int height, int viewportWidth, int viewportHeight) {
+        double scale = Math.max((double) viewportWidth / width, (double) viewportHeight / height);
+        return new int[] { (int) Math.ceil(width * scale), (int) Math.ceil(height * scale) };
+    }
+
+    private static class CropVideoView extends VideoView {
+        private boolean centerCrop;
+
+        CropVideoView(Context context) {
+            super(context);
+        }
+
+        void setCenterCrop(boolean centerCrop) {
+            this.centerCrop = centerCrop;
+            requestLayout();
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+            int width = getMeasuredWidth();
+            int height = getMeasuredHeight();
+            int viewportWidth = MeasureSpec.getSize(widthMeasureSpec);
+            int viewportHeight = MeasureSpec.getSize(heightMeasureSpec);
+            if (centerCrop && width > 0 && height > 0 && viewportWidth > 0 && viewportHeight > 0) {
+                int[] size = cropVideoSize(width, height, viewportWidth, viewportHeight);
+                setMeasuredDimension(size[0], size[1]);
+            }
+        }
+    }
 
     static class PlaybackOrder {
         private final int size;
@@ -386,7 +423,10 @@ public class VideoPlayerActivity extends Activity {
                 (decoder, info, source) -> {
                     int imageWidth = info.getSize().getWidth();
                     int imageHeight = info.getSize().getHeight();
-                    float scale = Math.min(1f, Math.min((float) width / imageWidth, (float) height / imageHeight));
+                    float widthScale = (float) width / imageWidth;
+                    float heightScale = (float) height / imageHeight;
+                    float scale = Math.min(1f, ajustar ? Math.max(widthScale, heightScale)
+                        : Math.min(widthScale, heightScale));
                     decoder.setTargetSize(Math.max(1, Math.round(imageWidth * scale)),
                         Math.max(1, Math.round(imageHeight * scale)));
                 });
@@ -400,8 +440,11 @@ public class VideoPlayerActivity extends Activity {
             throw new IOException("Formato de imagem inválido ou não suportado.");
         }
         options.inSampleSize = 1;
-        while (options.outWidth / (options.inSampleSize * 2) >= width
-            || options.outHeight / (options.inSampleSize * 2) >= height) {
+        while (ajustar
+            ? options.outWidth / (options.inSampleSize * 2) >= Math.max(width, height)
+                && options.outHeight / (options.inSampleSize * 2) >= Math.max(width, height)
+            : options.outWidth / (options.inSampleSize * 2) >= width
+                || options.outHeight / (options.inSampleSize * 2) >= height) {
             options.inSampleSize *= 2;
         }
         options.inJustDecodeBounds = false;

@@ -116,7 +116,8 @@ tempo configurado no `config.json`, sendo cinco segundos o padrão. Use o botão
 na pasta, não em subpastas. A lista e os JSON são lidos ao iniciar a reprodução.
 
 A reprodução depende dos formatos e codecs suportados pelo aparelho. A proporção
-original é preservada, podendo haver faixas pretas.
+original é preservada. Com `ajustar: true`, a tela é preenchida e as bordas podem
+ser cortadas; com `false`, a mídia inteira é mostrada e podem aparecer faixas pretas.
 
 ### Configuração da playlist
 
@@ -130,14 +131,16 @@ Copie os modelos `config.json` e `ordenacaomidea.json` da raiz do projeto para
 ```json
 {
   "looping": true,
+  "ajustar": true,
   "tempoImagem": 5
 }
 ```
 
 `looping: true` reinicia a playlist; com `false`, o aplicativo retorna à tela inicial
-após a última mídia. `tempoImagem` define em segundos quanto tempo cada imagem é exibida.
-Se o arquivo estiver ausente ou inválido, ou se `tempoImagem` não for um inteiro positivo,
-o aplicativo usa os valores padrão: `true` e `5`, respectivamente.
+após a última mídia. `ajustar: true` preenche a tela sem distorcer imagens ou vídeos.
+`tempoImagem` define em segundos quanto tempo cada imagem é exibida.
+Se o arquivo estiver ausente ou inválido, o aplicativo usa os padrões `looping: true`,
+`ajustar: false` e `tempoImagem: 5`. Um `tempoImagem` inválido também usa `5`.
 
 `ordenacaomidea.json`:
 
